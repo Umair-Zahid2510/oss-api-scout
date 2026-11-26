@@ -9,6 +9,7 @@
 </p>
 
 <p align="center">
+  <img src="https://github.com/Umair-Zahid2510/oss-api-scout/actions/workflows/ci.yml/badge.svg" alt="CI" />
   <img src="https://img.shields.io/badge/license-MIT-10B981" alt="MIT License" />
   <img src="https://img.shields.io/badge/python-3.9%2B%20stdlib%20only-06B6D4" alt="Python 3.9+ Stdlib Only" />
   <img src="https://img.shields.io/badge/Agent%20Skills-spec%20compliant-0F172A" alt="Agent Skills Spec" />
@@ -110,10 +111,10 @@ oss-api-scout/
 
 ```bash
 # Project-local install (Antigravity, Cursor, Codex, Claude Code, etc.)
-npx skills add <owner>/oss-api-scout
+npx skills add Umair-Zahid2510/oss-api-scout
 
 # Global install across detected agents
-npx skills add <owner>/oss-api-scout -g -y
+npx skills add Umair-Zahid2510/oss-api-scout -g -y
 ```
 
 ### Option 2: Zero-Node Installer Scripts
@@ -137,9 +138,9 @@ npx skills add <owner>/oss-api-scout -g -y
 ### Option 3: Direct `git clone`
 
 ```bash
-git clone <repo-url> .agents/skills/oss-api-scout
+git clone https://github.com/Umair-Zahid2510/oss-api-scout.git .agents/skills/oss-api-scout
 # or for global Claude Code:
-git clone <repo-url> ~/.claude/skills/oss-api-scout
+git clone https://github.com/Umair-Zahid2510/oss-api-scout.git ~/.claude/skills/oss-api-scout
 ```
 
 ---
