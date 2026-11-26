@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 360" width="820" height="360">
+  <style>
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.2px; }
+    .title { font-family: system-ui, -apple-system, sans-serif; font-size: 12.5px; font-weight: 600; fill: #94A3B8; }
+    .cmd { fill: #E2E8F0; }
+    .prompt { fill: #10B981; font-weight: 700; }
+    .bad { fill: #F43F5E; font-weight: 600; }
+    .warn { fill: #FBBF24; }
+    .info { fill: #38BDF8; font-weight: 600; }
+    .ok { fill: #10B981; font-weight: 600; }
+    .dim { fill: #94A3B8; }
+
+    @keyframes step1 { 0%, 2% { opacity: 0; } 5%, 92% { opacity: 1; } 96%, 100% { opacity: 0; } }
+    @keyframes step1r { 0%, 8% { opacity: 0; } 11%, 92% { opacity: 1; } 96%, 100% { opacity: 0; } }
+    @keyframes step2 { 0%, 18% { opacity: 0; } 21%, 92% { opacity: 1; } 96%, 100% { opacity: 0; } }
+    @keyframes step2r { 0%, 24% { opacity: 0; } 27%, 92% { opacity: 1; } 96%, 100% { opacity: 0; } }
+    @keyframes step3 { 0%, 34% { opacity: 0; } 37%, 92% { opacity: 1; } 96%, 100% { opacity: 0; } }
+    @keyframes step3r { 0%, 40% { opacity: 0; } 43%, 92% { opacity: 1; } 96%, 100% { opacity: 0; } }
+    @keyframes step4 { 0%, 50% { opacity: 0; } 53%, 92% { opacity: 1; } 96%, 100% { opacity: 0; } }
+    @keyframes step4r { 0%, 56% { opacity: 0; } 59%, 92% { opacity: 1; } 96%, 100% { opacity: 0; } }
+
+    .s1 { animation: step1 14s infinite; }
+    .s1r { animation: step1r 14s infinite; }
+    .s2 { animation: step2 14s infinite; }
+    .s2r { animation: step2r 14s infinite; }
+    .s3 { animation: step3 14s infinite; }
+    .s3r { animation: step3r 14s infinite; }
+    .s4 { animation: step4 14s infinite; }
+    .s4r { animation: step4r 14s infinite; }
+  </style>
+
+  <rect width="820" height="360" rx="12" fill="#0F172A" />
+  <rect width="820" height="36" rx="12" fill="#1E293B" />
+  <rect y="24" width="820" height="12" fill="#1E293B" />
+  <circle cx="22" cy="18" r="6" fill="#F43F5E" />
+  <circle cx="42" cy="18" r="6" fill="#F59E0B" />
+  <circle cx="62" cy="18" r="6" fill="#10B981" />
+  <text x="410" y="22" text-anchor="middle" class="title">oss-api-scout — live anti-paywall gatekeeper</text>
+
+  <g class="mono s1">
+    <text x="24" y="70"><tspan class="prompt">$</tspan><tspan class="cmd"> python scripts/verify_candidate.py --pricing-url https://hunter.io/pricing</tspan></text>
+  </g>
+  <g class="mono s1r">
+    <text x="24" y="94"><tspan class="bad">✗ REJECTED</tspan><tspan class="dim">  ["tiny_credit_cap:50"]  (50 credits/month freemium teaser)</tspan></text>
+  </g>
+
+  <g class="mono s2">
+    <text x="24" y="138"><tspan class="prompt">$</tspan><tspan class="cmd"> python scripts/verify_candidate.py --github mongodb/mongo</tspan></text>
+  </g>
+  <g class="mono s2r">
+    <text x="24" y="162"><tspan class="bad">✗ REJECTED</tspan><tspan class="dim">  ["non_oss_license:SSPL-1.0"]  (inspected raw LICENSE behind NOASSERTION)</tspan></text>
+  </g>
+
+  <g class="mono s3">
+    <text x="24" y="206"><tspan class="prompt">$</tspan><tspan class="cmd"> python scripts/verify_candidate.py --github open-meteo/open-meteo --pricing-url .../pricing</tspan></text>
+  </g>
+  <g class="mono s3r">
+    <text x="24" y="230"><tspan class="info">✓ Public-NoAuth</tspan><tspan class="dim">  10,000 calls/day  </tspan><tspan class="warn">warnings: ["non_commercial_only", "copyleft_license:AGPL-3.0"]</tspan></text>
+  </g>
+
+  <g class="mono s4">
+    <text x="24" y="274"><tspan class="prompt">$</tspan><tspan class="cmd"> python scripts/verify_candidate.py --github lineofflight/frankfurter --url .../v1/latest</tspan></text>
+  </g>
+  <g class="mono s4r">
+    <text x="24" y="298"><tspan class="ok">✓ Public-NoAuth</tspan><tspan class="dim">  HTTP 200  license: MIT  2,144★  warnings: []</tspan></text>
+  </g>
+
+  <text x="24" y="338" class="mono dim">npx skills add Umair-Zahid2510/oss-api-scout</text>
+</svg>

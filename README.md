@@ -21,6 +21,10 @@
 
 Instead of trusting LLM training memory, the skill forces the agent to profile your repository silently (`scan_repo.py`) and run a deterministic live verifier (`verify_candidate.py`) on every candidate before recommending anything.
 
+<p align="center">
+  <img src="assets/demo.svg" alt="oss-api-scout terminal demo" width="780" />
+</p>
+
 ---
 
 ## How It Helps (Real Developer Workflow)
