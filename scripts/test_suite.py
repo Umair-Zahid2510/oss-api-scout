@@ -161,7 +161,23 @@ def run_offline_suite() -> int:
     gh24 = vc.analyze_github_payload({"full_name": "a/old", "license": {"spdx_id": "MIT"}, "pushed_at": old_iso})
     assert any(r.startswith("abandoned_repo:") for r in gh24["disqualify_reasons"]), gh24
 
-    print("Offline test suite: 24/24 PASSED")
+    # 25-26. RFC 9745 Deprecation & RFC 8594 Sunset headers
+    fixed_now = dt.datetime(2026, 6, 1, tzinfo=dt.timezone.utc)
+    dh25, dq25, dw25 = vc.analyze_endpoint_headers(
+        {"deprecation": "@1767225600", "sunset": "Thu, 31 Dec 2026 23:59:59 GMT", "link": '<https://api.example.com/v2>; rel="deprecation"'},
+        now=fixed_now,
+    )
+    assert not dq25 and "endpoint_deprecated" in dw25 and any(w.startswith("endpoint_sunset_scheduled:") for w in dw25) and "link" in dh25, (dh25, dq25, dw25)
+    _, dq26, _ = vc.analyze_endpoint_headers({"sunset": "Wed, 01 Jan 2025 00:00:00 GMT"}, now=fixed_now)
+    assert any(r.startswith("endpoint_sunset_passed:") for r in dq26), dq26
+
+    # 27-28. PyPI yanked & npm deprecated package metadata
+    p27 = vc.analyze_package_payload("pypi", "badpkg", {"info": {"version": "1.0.0", "yanked": True, "requires_python": ">=3.10"}})
+    assert vc.classify_candidate(None, None, None, p27)["suggested_tier"] == "REJECTED" and "pypi_package_yanked:badpkg" in p27["disqualify_reasons"], p27
+    p28 = vc.analyze_package_payload("npm", "old-pkg", {"version": "2.0.0", "deprecated": "Use new-pkg instead"})
+    assert vc.classify_candidate(None, None, None, p28)["suggested_tier"] == "REJECTED" and "npm_package_deprecated:old-pkg" in p28["disqualify_reasons"], p28
+
+    print("Offline test suite: 28/28 PASSED")
     return 0
 
 

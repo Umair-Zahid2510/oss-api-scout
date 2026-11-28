@@ -56,6 +56,7 @@ python "<skill_dir>/scripts/verify_candidate.py" \
   --url "<endpoint_or_docs_url>" \
   --pricing-url "<pricing_page_url>" \
   --github "<owner/repo>"
+# Optional: --pypi <pkg>, --npm <pkg>, or --spec (probes /openapi.json, /swagger.json, /llms.txt)
 ```
 
 - If `disqualified` is `true` -> **auto-reject** (do not recommend it as a viable free option).

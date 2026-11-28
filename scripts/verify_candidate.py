@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import base64
 import datetime as dt
+import email.utils
 import gzip
 import html as html_lib
 import json
@@ -436,6 +437,44 @@ def check_github_repo(repo_slug: str) -> dict:
     }
 
 
+def _parse_http_or_unix_date(raw: str) -> dt.datetime | None:
+    s = raw.strip()
+    if s.startswith("@") and s[1:].isdigit():
+        return dt.datetime.fromtimestamp(int(s[1:]), tz=dt.timezone.utc)
+    try:
+        parsed = email.utils.parsedate_to_datetime(s)
+        return parsed.replace(tzinfo=dt.timezone.utc) if parsed.tzinfo is None else parsed.astimezone(dt.timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+def analyze_endpoint_headers(headers: dict[str, str], now: dt.datetime | None = None) -> tuple[dict, list[str], list[str]]:
+    """Detect RFC 9745 Deprecation, RFC 8594 Sunset, and migration Link headers."""
+    now_dt = now or dt.datetime.now(dt.timezone.utc)
+    dep_headers: dict[str, str] = {}
+    disqualify: list[str] = []
+    warnings: list[str] = []
+
+    if "deprecation" in headers:
+        dep_headers["deprecation"] = headers["deprecation"]
+        warnings.append("endpoint_deprecated")
+
+    if "sunset" in headers:
+        raw_sunset = headers["sunset"]
+        dep_headers["sunset"] = raw_sunset
+        sunset_dt = _parse_http_or_unix_date(raw_sunset)
+        if sunset_dt is not None and sunset_dt <= now_dt:
+            disqualify.append(f"endpoint_sunset_passed:{raw_sunset}")
+        else:
+            warnings.append(f"endpoint_sunset_scheduled:{raw_sunset}")
+
+    link = headers.get("link", "")
+    if 'rel="deprecation"' in link or 'rel="sunset"' in link:
+        dep_headers["link"] = link
+
+    return dep_headers, disqualify, warnings
+
+
 def check_endpoint(url: str) -> dict:
     resp = _http_fetch(url, method="HEAD", max_bytes=4096)
     if resp["status"] in (400, 405, 501) or not resp["ok"]:
@@ -445,7 +484,8 @@ def check_endpoint(url: str) -> dict:
         k: v for k, v in resp["headers"].items()
         if "ratelimit" in k or k == "retry-after"
     }
-    disqualify = []
+    dep_headers, dep_disq, warnings = analyze_endpoint_headers(resp["headers"])
+    disqualify = list(dep_disq)
     if resp["status"] is None or resp["status"] >= 400:
         disqualify.append(f"endpoint_unreachable:{resp['status'] or resp['error']}")
 
@@ -455,8 +495,90 @@ def check_endpoint(url: str) -> dict:
         "status": resp["status"],
         "latency_ms": resp["latency_ms"],
         "rate_limit_headers": rl_headers,
+        "deprecation_headers": dep_headers,
         "disqualify_reasons": disqualify,
+        "warnings": warnings,
     }
+
+
+def analyze_package_payload(ecosystem: str, name: str, payload: dict) -> dict:
+    """Inspect PyPI or npm registry JSON metadata for yanked/deprecated packages."""
+    disqualify: list[str] = []
+    warnings: list[str] = []
+    version = None
+    runtime_req = None
+
+    if ecosystem == "pypi":
+        info = payload.get("info") or {}
+        version = info.get("version")
+        runtime_req = info.get("requires_python")
+        if info.get("yanked"):
+            disqualify.append(f"pypi_package_yanked:{name}")
+    elif ecosystem == "npm":
+        version = payload.get("version")
+        engines = payload.get("engines") or {}
+        runtime_req = engines.get("node")
+        if payload.get("deprecated"):
+            disqualify.append(f"npm_package_deprecated:{name}")
+
+    return {
+        "ecosystem": ecosystem,
+        "name": name,
+        "version": version,
+        "runtime_requirement": runtime_req,
+        "disqualify_reasons": disqualify,
+        "warnings": warnings,
+    }
+
+
+def check_package(ecosystem: str, name: str) -> dict:
+    pkg = name.strip()
+    if ecosystem == "pypi":
+        url = f"https://pypi.org/pypi/{urllib.parse.quote(pkg, safe='')}/json"
+    elif ecosystem == "npm":
+        url = f"https://registry.npmjs.org/{urllib.parse.quote(pkg, safe='@/')}/latest"
+    else:
+        raise ValueError(f"Unsupported package ecosystem: {ecosystem}")
+
+    resp = _http_fetch(url, method="GET", headers={"Accept": "application/json"}, max_bytes=131_072)
+    if not resp["ok"]:
+        return {
+            "ecosystem": ecosystem,
+            "name": pkg,
+            "status": resp["status"],
+            "disqualify_reasons": [f"{ecosystem}_package_unreachable:{resp['status'] or resp['error']}"],
+            "warnings": [],
+        }
+    try:
+        payload = json.loads(resp["body"])
+    except json.JSONDecodeError:
+        return {
+            "ecosystem": ecosystem,
+            "name": pkg,
+            "status": resp["status"],
+            "disqualify_reasons": [],
+            "warnings": [f"{ecosystem}_metadata_parse_error"],
+        }
+    out = analyze_package_payload(ecosystem, pkg, payload)
+    out["status"] = resp["status"]
+    return out
+
+
+def probe_specs(url: str) -> list[str]:
+    """Probe common OpenAPI / Swagger / llms.txt discovery paths on the endpoint origin."""
+    parsed = urllib.parse.urlparse(url)
+    if not (parsed.scheme and parsed.netloc):
+        return []
+    origin = f"{parsed.scheme}://{parsed.netloc}"
+    found: list[str] = []
+    for path in ("/openapi.json", "/swagger.json", "/llms.txt"):
+        candidate = origin + path
+        resp = _http_fetch(candidate, method="HEAD", max_bytes=2048)
+        if resp["status"] in (400, 405, 501):
+            resp = _http_fetch(candidate, method="GET", headers={"Range": "bytes=0-1023"}, max_bytes=2048)
+        if resp["status"] is not None and 200 <= resp["status"] < 300:
+            found.append(candidate)
+    return found
 
 
 def _parse_github_slug(value: str | None) -> str | None:
@@ -471,13 +593,18 @@ def _parse_github_slug(value: str | None) -> str | None:
     return None
 
 
-def classify_candidate(endpoint: dict | None, pricing: dict | None, github: dict | None) -> dict:
-    """Combine endpoint, pricing, and GitHub signals into final Truth Taxonomy verdict."""
+def classify_candidate(
+    endpoint: dict | None,
+    pricing: dict | None,
+    github: dict | None,
+    package: dict | None = None,
+) -> dict:
+    """Combine endpoint, pricing, GitHub, and package signals into final Truth Taxonomy verdict."""
     disqualify: list[str] = []
     warnings: list[str] = []
     incomplete = bool(pricing and pricing.get("verification_incomplete"))
 
-    for block in (endpoint, pricing, github):
+    for block in (endpoint, pricing, github, package):
         if block:
             disqualify.extend(block.get("disqualify_reasons", []))
             warnings.extend(block.get("warnings", []))
@@ -490,7 +617,7 @@ def classify_candidate(endpoint: dict | None, pricing: dict | None, github: dict
         tier = "REJECTED"
     elif incomplete:
         tier = "UNVERIFIED"
-    elif github and not endpoint and not pricing:
+    elif (github or package) and not endpoint and not pricing:
         tier = "OSS-SelfHosted"
     elif pricing:
         if pricing.get("no_auth_signals") and not pricing.get("api_key_required"):
@@ -501,7 +628,7 @@ def classify_candidate(endpoint: dict | None, pricing: dict | None, github: dict
             tier = "Free-Forever-Key"
         elif endpoint:
             tier = "Public-NoAuth"
-        elif github:
+        elif github or package:
             tier = "OSS-SelfHosted"
         elif pricing.get("has_free_tier") or pricing.get("rate_limit_snippets"):
             tier = "Free-Forever-Key"
@@ -523,14 +650,25 @@ def classify_candidate(endpoint: dict | None, pricing: dict | None, github: dict
         "endpoint": endpoint,
         "pricing": pricing,
         "github": github,
+        "package": package,
     }
 
 
-def verify_candidate(url: str | None = None, pricing_url: str | None = None, github: str | None = None) -> dict:
+def verify_candidate(
+    url: str | None = None,
+    pricing_url: str | None = None,
+    github: str | None = None,
+    pypi: str | None = None,
+    npm: str | None = None,
+    spec: bool = False,
+) -> dict:
     slug = _parse_github_slug(github) or _parse_github_slug(url)
     ep_url = None if (url and _parse_github_slug(url) == slug and "api." not in url) else url
 
     ep_res = check_endpoint(ep_url) if ep_url else None
+    if ep_res and spec and ep_url and not ep_res["disqualify_reasons"]:
+        ep_res["spec_urls"] = probe_specs(ep_url)
+
     pr_res = None
     if pricing_url:
         p_resp = _http_fetch(pricing_url, method="GET", max_bytes=MAX_HTML_BYTES)
@@ -538,8 +676,9 @@ def verify_candidate(url: str | None = None, pricing_url: str | None = None, git
         pr_res["url"] = pricing_url
         pr_res["status"] = p_resp["status"]
     gh_res = check_github_repo(slug) if slug else None
+    pkg_res = check_package("pypi", pypi) if pypi else (check_package("npm", npm) if npm else None)
 
-    return classify_candidate(ep_res, pr_res, gh_res)
+    return classify_candidate(ep_res, pr_res, gh_res, pkg_res)
 
 
 def _self_test() -> None:
@@ -617,6 +756,9 @@ def main() -> int:
     parser.add_argument("--url", help="API endpoint or docs URL to probe")
     parser.add_argument("--pricing-url", help="Pricing page URL to scan for paywall traps")
     parser.add_argument("--github", help="GitHub owner/repo or URL")
+    parser.add_argument("--pypi", help="PyPI package name to check for yanked status & Python requirement")
+    parser.add_argument("--npm", help="npm package name to check for deprecation & Node engine requirement")
+    parser.add_argument("--spec", action="store_true", help="Probe /openapi.json, /swagger.json, and /llms.txt on endpoint origin")
     parser.add_argument("--self-test", action="store_true", help="Run offline assertions")
     args = parser.parse_args()
 
@@ -625,10 +767,17 @@ def main() -> int:
         return 0
 
     target_url = args.url or args.positional_url
-    if not (target_url or args.pricing_url or args.github):
-        parser.error("Provide at least one of --url, --pricing-url, --github, or --self-test")
+    if not (target_url or args.pricing_url or args.github or args.pypi or args.npm):
+        parser.error("Provide at least one of --url, --pricing-url, --github, --pypi, --npm, or --self-test")
 
-    result = verify_candidate(url=target_url, pricing_url=args.pricing_url, github=args.github)
+    result = verify_candidate(
+        url=target_url,
+        pricing_url=args.pricing_url,
+        github=args.github,
+        pypi=args.pypi,
+        npm=args.npm,
+        spec=args.spec,
+    )
     print(json.dumps(result, indent=2))
     return 0
 
